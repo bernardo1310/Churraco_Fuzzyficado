@@ -58,7 +58,7 @@ Estrutura do projeto
 churras_fuzzy.py   motor fuzzy em Python orientado a objetos
 index.html         interface web com calculo e graficos no navegador
 style.css          estilo da pagina
-README.md          este arquivo
+README.md          explicação sobre o projeto
 
 
 Como rodar o Python
@@ -72,7 +72,7 @@ Rodar:
 
     python churras_fuzzy.py
 
-Para alterar os valores de teste, edite as duas linhas no final do arquivo:
+Caso o professor queira testar, pode alterar os valores de teste, edite as duas linhas no final do arquivo:
 
     temperatura = 200   # graus C
     espessura   = 4     # cm
@@ -80,12 +80,13 @@ Para alterar os valores de teste, edite as duas linhas no final do arquivo:
 O script imprime o resultado no terminal e abre uma janela com tres graficos:
 um para cada variavel linguistica, com a linha vertical indicando o valor de entrada
 e, no grafico de tempo, a area agregada e o centroide resultante.
+Fiz eles usando a bliblioteca matplotlib
 
 
 Como rodar o HTML
 ------------------
 
-Abra o arquivo index.html direto no navegador (Chrome, Firefox, Edge).
+Abra o arquivo index.html direto no navegador.
 Nao precisa de servidor. Nao precisa de Python instalado.
 
 Informe a temperatura da grelha e a espessura da carne e clique em Calcular.
@@ -123,3 +124,5 @@ A defuzzificacao usa o metodo do centroide (centro de gravidade da area agregada
 
 A pagina HTML reimplementa a mesma logica em JavaScript puro, sem dependencias
 de servidor, para permitir uso direto no navegador em qualquer sistema operacional.
+
+Toda vez que o sistema py roda, ele gera um png contendo a imagem do grafico, todos eles ficam salvos na página do projeto
