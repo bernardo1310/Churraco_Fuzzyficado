@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Churrasqueira Fuzzy</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<main>
+    <h1>Sistema Fuzzy - Churrasqueira</h1>
+
+    <label for="temperatura">Temperatura da grelha (0 a 400 graus C)</label>
+    <input type="number" id="temperatura" min="0" max="400" value="200">
+
+    <label for="espessura">Espessura da carne (0 a 10 cm)</label>
+    <input type="number" id="espessura" min="0" max="10" step="0.5" value="4">
+
+    <button onclick="calcular()">Calcular</button>
+
+    <div id="resultado"></div>
+    <div id="graficos">
+        <canvas id="graficoTemp" height="200"></canvas>
+        <canvas id="graficoEsp"  height="200"></canvas>
+        <canvas id="graficoTempo" height="200"></canvas>
+    </div>
+</main>
+
+<script>
+// ---------------------------------------------------------------------------
+// Funcoes de pertinencia
+// ---------------------------------------------------------------------------
+
+function trimf(x, a, b, c) {
+    if (x <= a || x >= c) return 0;
+    if (x <= b) return (x - a) / (b - a);
+    return (c - x) / (c - b);
+}
+
+function trapmf(x, a, b, c, d) {
+    if (x <= a || x >= d) return 0;
+    const esq = (b === a) ? 1 : (x - a) / (b - a);
+    const dir = (d === c) ? 1 : (d - x) / (d - c);
+    return Math.min(Math.max(esq, 0), 1, Math.max(dir, 0));
+}
+
+function range(start, end, step) {
+    const arr = [];
+    for (let v = start; v <= end + 1e-9; v += step) arr.push(parseFloat(v.toFixed(4)));
+    return arr;
+}
+
+function trimf_arr(u, a, b, c) {
+    return u.map(x => trimf(x, a, b, c));
+}
+
+function trapmf_arr(u, a, b, c, d) {
+    return u.map(x => trapmf(x, a, b, c, d));
+}
+
+// ---------------------------------------------------------------------------
+// Inferencia
+// ---------------------------------------------------------------------------
+
+function calcular() {
+    const temperatura = parseFloat(document.getElementById('temperatura').value);
+    const espessura   = parseFloat(document.getElementById('espessura').value);
+
+    const uTempo = range(0, 30, 0.1);
+
+    // Fuzzificacao
+    const t_baixa   = trapmf(temperatura, 0, 0, 120, 160);
+    const t_ideal   = trimf(temperatura, 150, 200, 250);
+    const t_extrema = trapmf(temperatura, 230, 280, 400, 400);
+
+    const e_fina   = trimf(espessura, 0, 0, 3);
+    const e_media  = trimf(espessura, 2, 4, 6);
+    const e_grossa = trimf(espessura, 5, 10, 10);
+
+    const pouco = trimf_arr(uTempo, 0,  4,  9);
+    const medio = trimf_arr(uTempo, 7,  13, 19);
+    const longo = trimf_arr(uTempo, 16, 23, 30);
+
+    // Regras: mais calor = menos tempo para o mesmo corte
+    const regras = [
+        clip(medio, Math.min(t_baixa,   e_fina)),
+        clip(longo, Math.min(t_baixa,   e_media)),
+        clip(longo, Math.min(t_baixa,   e_grossa)),
+        clip(pouco, Math.min(t_ideal,   e_fina)),
+        clip(medio, Math.min(t_ideal,   e_media)),
+        clip(longo, Math.min(t_ideal,   e_grossa)),
+        clip(pouco, Math.min(t_extrema, e_fina)),
+        clip(pouco, Math.min(t_extrema, e_media)),
+        clip(medio, Math.min(t_extrema, e_grossa)),
+    ];
+
+    // Agregacao
+    const agregado = uTempo.map((_, i) => Math.max(...regras.map(r => r[i])));
+
+    // Defuzzificacao (centroide)
+    const soma  = agregado.reduce((a, b) => a + b, 0);
+    const tempo = soma === 0 ? 0 : uTempo.reduce((acc, u, i) => acc + u * agregado[i], 0) / soma;
+    const tempoFinal = tempo.toFixed(1);
+
+    // Status
+    let msg;
+    if (temperatura < 160) {
+        msg = `Fogo fraco. Aguarde o carvao esquentar. Tempo estimado: ${tempoFinal} min.`;
+    } else if (tempo < 9) {
+        msg = `Temperatura alta. Sele por ${tempoFinal} min e acompanhe de perto.`;
+    } else if (tempo < 18) {
+        msg = `Condicao ideal. Grelhe por ${tempoFinal} min para carne ao ponto.`;
+    } else {
+        msg = `Fogo fraco para o corte. Grelhe por ${tempoFinal} min com paciencia.`;
+    }
+
+    // Resultado
+    const div = document.getElementById('resultado');
+    div.style.display = 'block';
+    div.innerHTML = `
+        Temperatura: ${temperatura} graus C<br>
+        Espessura: ${espessura} cm<br>
+        Tempo na grelha: ${tempoFinal} minutos<br>
+        <br>
+        ${msg}
+    `;
+
+    document.getElementById('graficos').style.display = 'block';
+    plotarGraficos(temperatura, espessura, uTempo, agregado, tempoFinal, pouco, medio, longo);
+}
+
+function clip(arr, nivel) {
+    return arr.map(v => Math.min(v, nivel));
+}
+
+// ---------------------------------------------------------------------------
+// Graficos
+// ---------------------------------------------------------------------------
+
+let charts = {};
+
+function plotarGraficos(temperatura, espessura, uTempo, agregado, tempoFinal, pouco, medio, longo) {
+
+    const uTemp = range(0, 400, 1);
+    const uEsp  = range(0, 10, 0.1);
+
+    // Linha vertical como dataset pontilhado
+    function verticalLine(u, valor, label) {
+        const idx = u.findIndex(v => Math.abs(v - valor) < (u[1] - u[0]) * 1.5);
+        const data = u.map(() => null);
+        if (idx >= 0) {
+            data[idx] = 0;
+            data[Math.min(idx + 1, u.length - 1)] = 1;
+        }
+        return {
+            label: label,
+            data: data,
+            borderColor: '#000',
+            borderDash: [5, 5],
+            borderWidth: 1.5,
+            pointRadius: 0,
+            fill: false,
+        };
+    }
+
+    function renderChart(id, labels, datasets) {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), {
+            type: 'line',
+            data: { labels: labels.map(v => v.toFixed(1)), datasets },
+            options: {
+                animation: false,
+                plugins: { legend: { labels: { font: { family: 'monospace' } } } },
+                scales: {
+                    x: { ticks: { maxTicksLimit: 8, font: { family: 'monospace' } } },
+                    y: { min: 0, max: 1.05, ticks: { font: { family: 'monospace' } } }
+                }
+            }
+        });
+    }
+
+    // Grafico Temperatura
+    renderChart('graficoTemp', uTemp, [
+        { label: 'Baixa',   data: trapmf_arr(uTemp, 0, 0, 120, 160), borderColor: '#4e79a7', fill: false, pointRadius: 0 },
+        { label: 'Ideal',   data: trimf_arr(uTemp, 150, 200, 250),   borderColor: '#59a14f', fill: false, pointRadius: 0 },
+        { label: 'Extrema', data: trapmf_arr(uTemp, 230, 280, 400, 400), borderColor: '#e15759', fill: false, pointRadius: 0 },
+        verticalLine(uTemp, temperatura, `${temperatura} graus C`),
+    ]);
+
+    // Grafico Espessura
+    renderChart('graficoEsp', uEsp, [
+        { label: 'Fina',   data: trimf_arr(uEsp, 0, 0, 3),   borderColor: '#f28e2b', fill: false, pointRadius: 0 },
+        { label: 'Media',  data: trimf_arr(uEsp, 2, 4, 6),   borderColor: '#76b7b2', fill: false, pointRadius: 0 },
+        { label: 'Grossa', data: trimf_arr(uEsp, 5, 10, 10), borderColor: '#edc948', fill: false, pointRadius: 0 },
+        verticalLine(uEsp, espessura, `${espessura} cm`),
+    ]);
+
+    // Grafico Tempo
+    renderChart('graficoTempo', uTempo, [
+        { label: 'Pouco', data: pouco, borderColor: '#4e79a7', fill: false, pointRadius: 0 },
+        { label: 'Medio', data: medio, borderColor: '#59a14f', fill: false, pointRadius: 0 },
+        { label: 'Longo', data: longo, borderColor: '#e15759', fill: false, pointRadius: 0 },
+        {
+            label: 'Area inferida',
+            data: agregado,
+            borderColor: '#aaa',
+            backgroundColor: 'rgba(150,150,150,0.3)',
+            fill: true,
+            pointRadius: 0,
+        },
+        verticalLine(uTempo, parseFloat(tempoFinal), `${tempoFinal} min`),
+    ]);
+}
+</script>
+</body>
+</html>
